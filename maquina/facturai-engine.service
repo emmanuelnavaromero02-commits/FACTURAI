@@ -1,0 +1,27 @@
+[Unit]
+Description=Motor de contenedores privado de FACTURAI
+After=local-fs.target
+Wants=facturai-network.service
+RequiresMountsFor=/var/lib/docker/facturai-deploy
+
+[Service]
+Type=notify
+NotifyAccess=all
+PrivateNetwork=yes
+# Oculta el socket de containerd del sistema para arrancar una instancia local.
+TemporaryFileSystem=/run/containerd:rw,nosuid,nodev,noexec
+Delegate=yes
+KillMode=process
+RuntimeDirectory=facturai-engine
+RuntimeDirectoryMode=0700
+Environment=TMPDIR=/var/lib/docker/facturai-deploy/tmp
+Environment=DOCKER_TMPDIR=/var/lib/docker/facturai-deploy/tmp
+ExecStartPre=/usr/bin/python3 /var/lib/docker/facturai-deploy/config/facturai-network.py --apply-current
+ExecStart=/usr/bin/dockerd --config-file=/var/lib/docker/facturai-deploy/config/engine.json
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=120
+TimeoutStopSec=80
+
+[Install]
+WantedBy=multi-user.target

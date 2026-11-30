@@ -39,6 +39,17 @@ El modo local de FACTURAI no tiene cuentas: quien llega al panel lo maneja, y po
 
 El panel debe seguir en `127.0.0.1:8765`; la puerta usa `127.0.0.1:8766`. Cada domingo el proxy vuelve a leer el certificado, por si se renovó.
 
+### Con nombre y máquina propios
+
+Si el nombre apunta solo a esta máquina y los puertos 80 y 443 son suyos, el proxy pide y renueva el certificado él mismo, y la liga queda sin puerto:
+
+1. Instala `Caddyfile.propia` como `/opt/facturai-puerta/Caddyfile`.
+2. Copia `propia.conf` a `/etc/systemd/system/facturai-puerta-proxy.service.d/`: deja que el proxy abra los puertos 80 y 443, y nada más.
+3. En `/etc/facturai-puerta.env` va solo el nombre, sin puerto: `FACTURAI_PUERTA_SITIO=facturas.ejemplo.com`.
+4. No hacen falta `certificado.conf` ni el reloj semanal `facturai-puerta-certificado.timer`.
+
+El certificado es de Let's Encrypt y se pide sin correo de contacto. [`maquina/instalar.sh`](../maquina/LEEME.md) hace estos pasos en una máquina nueva.
+
 ## Uso
 
 ```bash
@@ -65,9 +76,10 @@ Aprueba solo el número que te dicte el dueño: el número identifica al aparato
 python -m unittest tests.test_puerta -v
 ```
 
-Las pruebas de la terminal (el socket de archivo) solo corren en Linux: córrelas también en el servidor, con su Python, antes de instalar. Después de instalar, comprueba con el proxy real que sin permiso nada llega al panel, incluidos los destinos que no son una ruta:
+Las pruebas de la terminal (el socket de archivo) solo corren en Linux: córrelas también en el servidor, con su Python, antes de instalar. Después de instalar, comprueba desde otra computadora, con el proxy real, que sin permiso nada llega al panel, incluidos los destinos que no son una ruta:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' https://facturas.ejemplo.com:8443/api/state                                # 401
-curl -s -o /dev/null -w '%{http_code}\n' --request-target 'x:y:/_puerta/' https://facturas.ejemplo.com:8443/        # 400
+python3 puerta/comprobar.py https://facturas.ejemplo.com:8443
 ```
+
+Solo lee y no aprueba aparatos; deja un número pendiente que caduca solo. Lista cada falla y termina con `0 fallas` si todo salió como debe.

@@ -1,0 +1,11 @@
+# Con este archivo se construye cada versión en la máquina de FACTURAI (ver maquina/LEEME.md).
+# Parte de la imagen base que ya trae Google Chrome y el sistema; solo cambia el código.
+FROM facturai:google-chrome-1aee5e8
+USER root
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
+USER 10001:10001
+COPY facturador /app/facturador
+COPY web /app/web
+COPY PROMPT_FACTURADOR.md /app/PROMPT_FACTURADOR.md
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s CMD ["python","-c","from http.client import HTTPConnection; import json; c=HTTPConnection('127.0.0.1',8765,timeout=3,source_address=('127.0.0.2',0)); c.request('GET','/healthz'); r=c.getresponse(); assert r.status==200 and json.load(r)['status']=='ok'"]

@@ -1,0 +1,18 @@
+{
+  "hosts": ["unix:///run/facturai-engine/docker.sock"],
+  "group": "root",
+  "data-root": "/var/lib/docker/facturai-deploy/engine",
+  "exec-root": "/run/facturai-engine/exec",
+  "pidfile": "/run/facturai-engine/dockerd.pid",
+  "bridge": "none",
+  "iptables": false,
+  "ip6tables": false,
+  "ip-forward": false,
+  "ip-masq": false,
+  "userland-proxy": false,
+  "dns": ["10.0.2.3"],
+  "log-driver": "local",
+  "log-opts": {"max-size": "5m", "max-file": "2"},
+  "storage-driver": "overlay2",
+  "features": {"containerd-snapshotter": false}
+}

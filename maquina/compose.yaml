@@ -1,0 +1,22 @@
+name: facturai
+services:
+  facturador:
+    image: facturai:portales-f81526312f41
+    pull_policy: never
+    init: true
+    # El motor se ejecuta en un namespace de red exclusivo para FACTURAI.
+    network_mode: host
+    shm_size: 512m
+    cpus: 2
+    mem_limit: 3g
+    pids_limit: 512
+    volumes:
+      - expedientes:/data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./chromium-seccomp.json
+    restart: unless-stopped
+volumes:
+  expedientes:

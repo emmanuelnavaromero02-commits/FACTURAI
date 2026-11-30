@@ -569,5 +569,58 @@ class TerminalTests(Folder):
         self.assertIn('sudo', shown.getvalue())
 
 
+class ProxyFilesTests(unittest.TestCase):
+    """The door is installed with one of two proxy files: both must treat a visit the same way."""
+
+    FOLDER = SOURCE.parent
+
+    def text(self, name):
+        return (self.FOLDER / name).read_text(encoding='utf-8')
+
+    @staticmethod
+    def rules(text):
+        # What the site does once its certificate is chosen.
+        return text[text.index('\tlog {'):]
+
+    @staticmethod
+    def active(text):
+        return '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#'))
+
+    def test_both_proxy_files_apply_the_same_rules_to_the_site(self):
+        shared, own = self.text('Caddyfile'), self.text('Caddyfile.propia')
+        self.assertEqual(shared.count('\tlog {'), 1)
+        self.assertEqual(own.count('\tlog {'), 1)
+        self.assertEqual(self.rules(shared), self.rules(own))
+        self.assertIn('forward_auth 127.0.0.1:8766', self.rules(own))
+
+    def test_both_proxy_files_keep_the_same_server_limits(self):
+        for name in ('Caddyfile', 'Caddyfile.propia'):
+            active = self.active(self.text(name))
+            for setting in ('admin off', 'auto_https disable_redirects', 'persist_config off', 'protocols h1 h2',
+                            'strict_sni_host on', 'max_header_size 32KiB'):
+                self.assertIn(setting, active, name)
+
+    def test_the_own_name_file_gets_its_certificate_alone_and_names_no_contact(self):
+        active = self.active(self.text('Caddyfile.propia'))
+        self.assertNotIn('CREDENTIALS_DIRECTORY', active)
+        self.assertNotIn('email', active)
+        self.assertNotIn('\ttls ', active)
+        self.assertIn('cert_issuer acme', active)
+
+    def test_port_80_of_the_own_name_file_only_sends_to_the_safe_address(self):
+        own = self.active(self.text('Caddyfile.propia'))
+        plain = own[own.index('http:// {'):own.index('https://{$FACTURAI_PUERTA_SITIO} {')]
+        self.assertNotIn('reverse_proxy', plain)
+        self.assertNotIn('forward_auth', plain)
+        self.assertIn('redir @ruta https://{$FACTURAI_PUERTA_SITIO}{uri} 308', plain)
+        self.assertIn('respond "Petición no admitida" 400', plain)
+
+    def test_the_own_name_service_may_only_open_low_ports(self):
+        extra = self.active(self.text('propia.conf'))
+        self.assertIn('AmbientCapabilities=CAP_NET_BIND_SERVICE', extra)
+        self.assertIn('CapabilityBoundingSet=CAP_NET_BIND_SERVICE', extra)
+        self.assertEqual(extra.count('CAP_'), 2)
+
+
 if __name__ == '__main__':
     unittest.main()
