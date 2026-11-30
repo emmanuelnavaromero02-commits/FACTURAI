@@ -67,6 +67,33 @@ D='sudo docker -H unix:///run/facturai-engine/docker.sock'
 
 4. **Tus aparatos.** Abre el nombre público en cada aparato y aprueba su número (ver [la puerta](../puerta/LEEME.md#uso)).
 
+### De servidor a servidor
+
+Las órdenes de arriba pasan todo por tu computadora. Si tu conexión sube despacio, entrega la imagen y los datos directo de un servidor al otro, con una llave temporal que solo sirve para eso:
+
+1. En la máquina nueva instala el receptor:
+
+   ```bash
+   sudo install -m 0755 -o root -g root facturai-src/maquina/recibir.sh /usr/local/sbin/facturai-recibir
+   ```
+
+2. En el servidor de origen crea la llave (`sudo ssh-keygen -t ed25519 -N '' -C mudanza -f /root/mudanza_key`) y agrega su parte pública al `~/.ssh/authorized_keys` de la máquina nueva, en una sola línea que empiece así, con la IP pública del origen:
+
+   ```
+   restrict,from="198.51.100.20",command="sudo /usr/local/sbin/facturai-recibir \"$SSH_ORIGINAL_COMMAND\"" ssh-ed25519 AAAA…
+   ```
+
+3. Desde el origen, entrega cada cosa con su palabra (`imagen` o `datos`):
+
+   ```bash
+   $D save facturai:portales-XXXXXXXXXXXX facturai:google-chrome-1aee5e8 | gzip -1 | sudo ssh -i /root/mudanza_key usuario@maquina imagen
+   sudo tar -C /ruta/de/los/datos --numeric-owner -cpf - . | sudo ssh -i /root/mudanza_key usuario@maquina datos
+   ```
+
+4. Al terminar, quita esa línea de `authorized_keys`.
+
+Con esa llave no se puede hacer nada más. El receptor tampoco copia datos encima de una carpeta con contenido ni con FACTURAI encendido.
+
 ## Poner una versión
 
 ```bash
