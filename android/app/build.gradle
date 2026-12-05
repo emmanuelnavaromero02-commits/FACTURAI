@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.facturai.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.facturai.app"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        release {
+            def ksFile = System.getenv("FACTURAI_KEYSTORE")
+            if (ksFile) {
+                storeFile file(ksFile)
+                storePassword System.getenv("FACTURAI_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("FACTURAI_KEY_ALIAS")
+                keyPassword System.getenv("FACTURAI_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            if (System.getenv("FACTURAI_KEYSTORE")) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+}

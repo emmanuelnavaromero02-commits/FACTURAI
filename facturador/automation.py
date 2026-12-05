@@ -253,6 +253,34 @@ def missing_portal_only_uncertainty(message: str) -> bool:
         r'(?:liga|enlace|url|portal|sitio)(?: de facturacion)?', plain_words(message)))
 
 
+_CRITICAL_UNCERTAINTY_WORDS = set('''
+    apocrifa apocrifo discrepancia distinta distinto diferente diferentes
+    erronea erroneo falsificada falsificado incorrecta incorrecto
+    no coincide coinciden
+'''.split())
+
+
+def _is_critical_uncertainty(message: str, provider: str = '', portal_url: str = '') -> bool:
+    """Keep only genuine data/destination conflict warnings when mandatory fields are complete."""
+    domain = r'\b(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+\b'
+    hosts = [h.removeprefix('www.') for h in re.findall(domain, (message or '').casefold())]
+    expected: set[str] = set()
+    if provider in CATALOG:
+        expected.update(h.removeprefix('www.') for h in CATALOG[provider].get('hosts', ()))
+    if portal_url:
+        origin_host = (public_portal_origin(portal_url).partition('://')[2].partition(':')[0] or '').removeprefix('www.')
+        if origin_host:
+            expected.add(origin_host)
+    if any(h not in expected for h in hosts):
+        return True
+    words = set(plain_words(re.sub(domain, 'dominio', message or '')).split())
+    if 'coincide' in words or 'coinciden' in words:
+        return True
+    return bool(words & {'apocrifa', 'apocrifo', 'discrepancia', 'distinta', 'distinto', 'diferente',
+                         'diferentes', 'erronea', 'erroneo', 'falsificada', 'falsificado',
+                         'incorrecta', 'incorrecto', 'otro'})
+
+
 def reconcile_uncertainties(messages: list[str], *, payment_confirmed: bool,
                             catalog_provider: str, custom_portal_confirmed: bool) -> list[str]:
     remaining = []
@@ -473,7 +501,8 @@ def _read_ticket(ai, read_local_page, row, automatic, root, companions):
         unique_host = any([key for key in CATALOG if allowed_url(link, key)] == [receipt.provider] for link in links)
         catalog_confirmed = printed or unique_host
     uncertainties = list(result.uncertainties)
-    if len(choices) > 1:
+    multi_url_warning = len(choices) > 1
+    if multi_url_warning:
         uncertainties.append('Se encontraron varios enlaces fiscales impresos. Revisa los destinos en Leer texto, QR y barras.')
     elif not billing_url and not known and not searched_and_verified and not directory_confirmed and (other or reported):
         uncertainties.append('Comprueba el sitio del comercio en el original. El destino para facturar sigue sin confirmar.')
@@ -485,11 +514,15 @@ def _read_ticket(ai, read_local_page, row, automatic, root, companions):
         payment_confirmed=bool(payment and receipt.payment_code == payment and
                                sources.get('payment_code') in {'correccion_usuario', 'vision_modelo_linea_pago',
                                                                'lector_local'}),
-        catalog_provider=receipt.provider if catalog_confirmed else '',
+        catalog_provider=receipt.provider if (catalog_confirmed or known) else '',
         custom_portal_confirmed=confirmed_portal)
-    questions = [*review_questions(receipt, confirmed_portal=confirmed_portal), *uncertainties]
-    if automatic and known and not questions and not catalog_confirmed:
-        questions.append('Confirma que el comercio del ticket corresponde a ' + item['name'] + '.')
+    mandatory_questions = review_questions(receipt, confirmed_portal=confirmed_portal)
+    if automatic and (known or confirmed_portal) and not mandatory_questions and not multi_url_warning:
+        # Complete mandatory fields and a valid portal enter `ready` directly without pausing
+        # for minor model uncertainties or cosmetic merchant name confirmation.
+        uncertainties = [u for u in uncertainties
+                         if _is_critical_uncertainty(u, receipt.provider, receipt.portal_url)]
+    questions = [*mandatory_questions, *uncertainties]
     ready = bool(automatic and (known or confirmed_portal) and not questions)
     note = ' '.join(dict.fromkeys(questions)) if questions else (
         'Portal localizado por búsqueda web y enlazado desde una fuente pública. Listo para preparar.'

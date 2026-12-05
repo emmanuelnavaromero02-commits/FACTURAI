@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 
 const KEY_PROVIDERS = new Set(['openai', 'anthropic']);
+const ANTIGRAVITY_ID = 'antigravity';
 const TIER_LABELS = {rapido: 'Rápido', normal: 'Normal', dificil: 'Difícil'};
 const TIER_HELP = {rapido: 'pasos sencillos', normal: 'la mayoría de las tareas', dificil: 'lecturas y portales difíciles'};
 const STATE_LABELS = {ready: 'Lista', disconnected: 'Sin conectar', limit: 'En pausa por límite',
@@ -9,7 +10,7 @@ const STATE_LABELS = {ready: 'Lista', disconnected: 'Sin conectar', limit: 'En p
 const TASK_LABELS = {leer_ticket: 'Leer tickets', buscar_portal: 'Buscar portales', paso_portal: 'Pasos en portales',
   investigar: 'Investigar', constancia: 'Leer constancias', chat: 'Conversación', whatsapp: 'WhatsApp',
   prueba: 'Pruebas', otra: 'Otras'};
-const PRICE_PROVIDERS = [['openai', 'OpenAI'], ['anthropic', 'Claude'], ['chatgpt', 'Plan de ChatGPT']];
+const PRICE_PROVIDERS = [['openai', 'OpenAI'], ['anthropic', 'Claude'], ['antigravity', 'Antigravity'], ['chatgpt', 'Plan de ChatGPT']];
 const NO_DATA = 'sin dato';
 
 function el(tag, text = '', className = '') {
@@ -56,6 +57,45 @@ export function installAI({api, changed}) {
   const feedback = $('ia-feedback');
   let status = null;
   let saving = false;
+  let agyLogin = {pending: false, loginUrl: '', validating: false, error: '', timer: null, codeDraft: ''};
+
+  function stopAgyPoll() {
+    if (agyLogin.timer) {
+      clearTimeout(agyLogin.timer);
+      agyLogin.timer = null;
+    }
+  }
+
+  function scheduleAgyPoll() {
+    stopAgyPoll();
+    if (!agyLogin.pending) return;
+    agyLogin.timer = setTimeout(async () => {
+      try {
+        const res = await api('/api/ia/antigravity/login');
+        if (res.connected) {
+          agyLogin = {pending: false, loginUrl: '', validating: false, error: '', timer: null, codeDraft: ''};
+          render(await api('/api/ia'));
+          say('Antigravity conectado y listo.');
+          changed?.();
+          return;
+        }
+        if (res.error) {
+          agyLogin = {pending: false, loginUrl: '', validating: false, error: res.error, timer: null, codeDraft: ''};
+          if (status) render(status);
+          say(res.error, true);
+          return;
+        }
+        agyLogin.pending = Boolean(res.pending);
+        agyLogin.validating = Boolean(res.validating);
+        if (res.login_url) agyLogin.loginUrl = res.login_url;
+        if (status) render(status);
+        if (agyLogin.pending) scheduleAgyPoll();
+      } catch (error) {
+        agyLogin.pending = false;
+        say(error.message, true);
+      }
+    }, 1200);
+  }
 
   function say(message, failed = false) {
     feedback.textContent = message;
@@ -196,12 +236,131 @@ export function installAI({api, changed}) {
     return details;
   }
 
+  function antigravityBox(provider) {
+    const box = el('section', '', 'ia-provider');
+    box.setAttribute('aria-label', provider.nombre);
+    const heading = el('div', '', 'ia-provider-heading');
+    heading.append(el('h3', provider.nombre), el('span', STATE_LABELS[provider.estado] || provider.estado, 'pill'));
+    box.append(heading);
+    const modelText = 'Modelo: ' + (provider.modelo || 'gemini-4-neon-xhigh') + ' · Esfuerzo: ' + (provider.esfuerzo || 'xhigh');
+    box.append(el('p', modelText, 'muted'));
+
+    const connected = provider.estado === 'ready' || provider.estado === 'limit';
+    if (connected) {
+      const actions = el('div', '', 'buttons');
+      if (provider.estado === 'limit') {
+        const retry = button('Revisar cupo', 'secondary');
+        retry.onclick = () => run(async () => {
+          render(await api('/api/ia/antigravity/retry', 'POST'));
+          return 'Estado actualizado.';
+        }, true);
+        actions.append(retry);
+      }
+      const disconnect = button('Desconectar', 'plain');
+      disconnect.onclick = () => run(async () => {
+        stopAgyPoll();
+        agyLogin = {pending: false, loginUrl: '', validating: false, error: '', timer: null, codeDraft: ''};
+        const res = await api('/api/ia/antigravity/disconnect', 'POST');
+        render(res.ia || await api('/api/ia'));
+        return 'Antigravity desconectado.';
+      }, true);
+      actions.append(disconnect);
+      box.append(actions, modelsBox(provider));
+      return box;
+    }
+
+    if (agyLogin.error) box.append(el('p', agyLogin.error, 'attention-note'));
+    if (!agyLogin.pending && !agyLogin.loginUrl) {
+      const actions = el('div', '', 'buttons');
+      const connect = button('Conectar cuenta Google', 'primary');
+      connect.onclick = () => run(async () => {
+        agyLogin = {pending: true, loginUrl: '', validating: false, error: '', timer: null, codeDraft: ''};
+        const res = await api('/api/ia/antigravity/login', 'POST');
+        if (res.connected) {
+          agyLogin = {pending: false, loginUrl: '', validating: false, error: '', timer: null, codeDraft: ''};
+          render(await api('/api/ia'));
+          return 'Antigravity conectado y listo.';
+        }
+        if (res.login_url) agyLogin.loginUrl = res.login_url;
+        render(status);
+        scheduleAgyPoll();
+        return 'Abriendo acceso de Google…';
+      });
+      actions.append(connect);
+      box.append(actions);
+      return box;
+    }
+
+    if (!agyLogin.loginUrl) {
+      box.append(el('p', 'Generando enlace de Google…', 'muted'));
+      return box;
+    }
+
+    const link = el('a', 'Abrir acceso de Google ↗', 'secondary button-link');
+    link.href = agyLogin.loginUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    box.append(el('p', 'Abre el enlace, autoriza con tu cuenta de Google y pega aquí el código recibido:', 'muted'), link);
+
+    if (agyLogin.validating) {
+      box.append(el('p', 'Validando código con Google…', 'muted'));
+      return box;
+    }
+
+    const form = el('form', '', 'ia-key-form');
+    const {wrap, input} = control('input', 'Código de autorización', {
+      type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: '2048',
+      required: true, name: 'code', placeholder: 'Pega aquí el código de Google'});
+    input.value = agyLogin.codeDraft || '';
+    input.oninput = () => { agyLogin.codeDraft = input.value; };
+    const actions = el('div', '', 'buttons');
+    const restart = button('Reiniciar acceso', 'plain');
+    restart.onclick = () => {
+      stopAgyPoll();
+      agyLogin = {pending: false, loginUrl: '', validating: false, error: '', timer: null, codeDraft: ''};
+      render(status);
+    };
+    actions.append(button('Confirmar código', 'primary', 'submit'), restart);
+    form.append(wrap, actions);
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (!form.reportValidity()) return;
+      const code = input.value.trim();
+      agyLogin.codeDraft = '';
+      run(async () => {
+        say('Confirmando código…');
+        const res = await api('/api/ia/antigravity/login/code', 'POST', {code});
+        if (res.connected) {
+          stopAgyPoll();
+          agyLogin = {pending: false, loginUrl: '', validating: false, error: '', timer: null, codeDraft: ''};
+          render(await api('/api/ia'));
+          return 'Antigravity conectado y listo.';
+        }
+        if (res.error) {
+          agyLogin.error = res.error;
+          agyLogin.pending = false;
+          render(status);
+          throw Error(res.error);
+        }
+        agyLogin.pending = true;
+        agyLogin.validating = true;
+        render(status);
+        scheduleAgyPoll();
+        return 'Validando acceso…';
+      }, true);
+    };
+    box.append(form);
+    return box;
+  }
+
   function render(data) {
     status = data;
     const active = data.proveedores.find(provider => provider.activo);
     $('ia-pill').textContent = active ? active.nombre : 'Sin elegir';
     renderChoice(data);
-    $('ia-keys').replaceChildren(...data.proveedores.filter(provider => KEY_PROVIDERS.has(provider.id)).map(keyForm));
+    const agy = data.proveedores.find(provider => provider.id === ANTIGRAVITY_ID);
+    const keyCards = data.proveedores.filter(provider => KEY_PROVIDERS.has(provider.id)).map(keyForm);
+    $('ia-keys').replaceChildren(...(agy ? [antigravityBox(agy), ...keyCards] : keyCards));
   }
 
   // ---------------------------------------------------------------- prices

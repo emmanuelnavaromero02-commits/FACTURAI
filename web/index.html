@@ -156,7 +156,7 @@
       <div class="settings-grid">
         <section class="card settings-card"><div class="card-heading"><h2>Herramientas y recuperación</h2></div>
           <div class="settings-body"><p>Comprueba el navegador, la lectura de tickets y el almacenamiento con una muestra local.</p>
-            <div class="buttons"><button id="check-tools" class="secondary">Comprobar herramientas</button><button id="restart-browser" class="secondary">Reiniciar navegador</button></div>
+            <div class="buttons"><button id="check-tools" class="secondary">Comprobar herramientas</button><button id="restart-browser" class="secondary">Reiniciar navegador</button><a id="download-apk" class="secondary button-link" href="/descargar/FACTURAI.apk" download="FACTURAI.apk" hidden>App Android (.apk)</a></div>
             <p id="tools-status" role="status"></p><dl id="tools-report" class="diagnostic-list"></dl>
           </div></section>
         <section class="card settings-card"><div class="card-heading"><div><h2>Datos fiscales</h2><p>Sube tu constancia del SAT en PDF o foto para llenar los datos del receptor.</p></div></div>
@@ -295,7 +295,7 @@
     <label class="check-row"><input type="checkbox" name="consent" required><span>Autorizo usar el ticket y mis datos fiscales en los portales indicados.</span></label>
     <label>Cómo tramitarlo<select id="run-mode" name="mode"><option value="agent">Automáticamente</option><option value="manual">Operar el portal a mano</option></select></label>
     <p id="manual-notice" class="muted" hidden>El portal quedará bajo tu control. El expediente guardará un posible intento de emisión antes de habilitar el mouse y el teclado. Al terminar se cotejarán tus descargas.</p>
-    <label class="check-row" id="auto-row"><input type="checkbox" name="auto_issue"><span>Emitir automáticamente cuando los datos coincidan y el portal lo permita.</span></label>
+    <label class="check-row" id="auto-row"><input type="checkbox" name="auto_issue" checked><span>Emitir automáticamente cuando los datos coincidan y el portal lo permita.</span></label>
     <div class="dialog-actions"><button class="secondary" type="button" data-close="prepare-dialog">Cancelar</button><button class="primary">Iniciar facturación</button></div>
   </form></dialog>
 

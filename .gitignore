@@ -69,3 +69,13 @@ google_client.json
 profile.json
 perfil_fiscal.personal.json
 historial_sesion.json
+
+# Android build & signing artifacts
+*.apk
+*.aab
+*.jks
+*.keystore
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties

@@ -40,7 +40,7 @@ function safeSummary(value) {
     .replace(/[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}/gi, 'RFC protegido')
     .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, 'correo protegido')
     .replace(/\b\d{12,}\b/g, 'folio protegido')
-    .replace(/ChatGPT|OpenAI|\bgpt-[\w.]+\b/gi, 'el servicio');
+    .replace(/ChatGPT|OpenAI|Antigravity|Anthropic|Claude|\bgpt-[\w.-]+\b|\bgemini-[\w.-]+\b|\bclaude-[\w.-]+\b/gi, 'el servicio');
 }
 
 function localTime(value) {

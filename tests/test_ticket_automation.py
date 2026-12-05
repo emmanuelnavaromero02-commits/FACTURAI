@@ -355,15 +355,15 @@ class TicketAutomationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row['status'], 'ready', row['message'])
         self.assertEqual(row['receipt']['provider'], 'tesoro')
 
-    async def test_model_mentioned_catalog_host_does_not_confirm_unread_original(self):
+    async def test_model_mentioned_foreign_host_still_flags_unread_original(self):
         key = self.add(text='OTRO COMERCIO\nFOLIO PRUEBA-A')
         with patch('facturador.automation.AI.extract', return_value=extracted(
                 provider='tesoro', merchant='Tesoro', uncertainties=[
-                    'El dominio buzonfacturas.com omite el protocolo HTTPS.'])):
+                    'El dominio otro-dominio.example omite el protocolo HTTPS.'])):
             await self.worker.step()
         row = self.store.get(key)
         self.assertEqual(row['status'], 'review')
-        self.assertIn('buzonfacturas.com', row['message'])
+        self.assertIn('otro-dominio.example', row['message'])
 
     async def test_vianney_survey_qr_note_does_not_block_verified_receipt(self):
         key = self.add(text='VIANNEY\nFOLIO PRUEBA-A\nTOTAL 40.50')
@@ -385,14 +385,14 @@ class TicketAutomationTests(unittest.IsolatedAsyncioTestCase):
         row = self.store.get(key)
         self.assertEqual(row['status'], 'ready', row['message'])
 
-    async def test_short_brand_in_folio_does_not_confirm_merchant(self):
+    async def test_complete_catalog_ticket_enters_ready_without_cosmetic_brand_confirmation(self):
         other = self.add(text='OTRO COMERCIO\nFOLIO BP 567')
         with patch('facturador.automation.AI.extract', return_value=extracted(
                 provider='bp', merchant='BP PLAYAS', ticket_number='567')):
             await self.worker.step()
         row = self.store.get(other)
-        self.assertEqual(row['status'], 'review')
-        self.assertIn('Confirma que el comercio', row['message'])
+        self.assertEqual(row['status'], 'ready', row['message'])
+        self.assertNotIn('Confirma que el comercio', row['message'])
 
     async def test_upside_down_receipt_retries_local_ocr_only_for_catalog_brand(self):
         from PIL import Image
@@ -519,11 +519,11 @@ class TicketAutomationTests(unittest.IsolatedAsyncioTestCase):
         reopened = TicketAutomation(Store(self.root), self.runner, self.plan, lambda: PROFILE)
         self.assertTrue(reopened.enabled)
         self.assertEqual(self.store.get(inflight)['status'], 'review')
-        with patch('facturador.automation.AI.extract', return_value=extracted(uncertainties=['Confirma la fecha.'])) as reader:
+        with patch('facturador.automation.AI.extract', return_value=extracted(date=None)) as reader:
             await reopened.step()
             await reopened.step()
             reader.assert_called_once()
-        self.assertIn('Confirma la fecha', self.store.get(waiting)['message'])
+        self.assertIn('Falta fecha', self.store.get(waiting)['message'])
 
 
 class AutomationAPITests(unittest.TestCase):

@@ -21,6 +21,7 @@ from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 from playwright.async_api import Error as BrowserError
 
+from . import permisos
 from .ai import AI, read_receipt
 from .account_flow import PortalAccountFlow, SECRET_SCREEN
 from .auth import ChatGPTPlan, PlanError, read_json
@@ -160,7 +161,7 @@ def already_billed(snapshot: str) -> bool:
 MANUAL = {'captcha', 'login', 'terms', 'unknown', 'blocked', 'confirm', 'attachment', 'operator'}
 # The agent keeps working on its own until these limits; only then it asks the person.
 MAX_STEPS = 120
-SELF_HELP_LIMIT = 4
+SELF_HELP_LIMIT = 6
 PLAN_RETRIES = 3
 REOBSERVE_DELAY = 3
 # What one attempt may spend. Time waiting for a person does not count.
@@ -1444,6 +1445,36 @@ class Runner:
                  if raw.replace(',', '').replace('.', '').isdigit()}
         return amount in shown
 
+    async def generic_confirm_is_issue(self, page, profile: Profile, receipt: Receipt) -> bool:
+        """A generic button (Aceptar/Enviar/Enter) only escalates to `issue` when the page
+        already shows full recipient fiscal data or explicit emission context, never an initial
+        search screen that only displays RFC + ticket + amount."""
+        if not await self.generic_issue_proof(page, profile, receipt):
+            return False
+        try:
+            text = await self.visible_text(page, receipt)
+        except BrowserError:
+            return False
+        spaced = ' '.join(text.upper().split())
+        name = ' '.join((profile.name or '').upper().split())
+        has_name = bool(name and re.search(r'(?<![0-9A-ZÑ])' + re.escape(name) + r'(?![0-9A-ZÑ])', spaced))
+        has_postal = bool(profile.postal_code and re.search(r'(?<!\d)' + re.escape(profile.postal_code) + r'(?!\d)', spaced))
+        has_regime = bool(profile.regime and re.search(r'(?<!\d)' + re.escape(profile.regime) + r'(?!\d)', spaced))
+        has_cfdi_use = bool(profile.cfdi_use and re.search(r'(?<![0-9A-Z])' + re.escape(profile.cfdi_use.upper()) + r'(?![0-9A-Z])', spaced))
+        has_fiscal_labels = bool(re.search(
+            r'\b(?:RAZ[OÓ]N SOCIAL|R[EÉ]GIMEN FISCAL|USO (?:DEL )?CFDI|DOMICILIO FISCAL)\b', spaced))
+        has_issue_context = bool(re.search(
+            r'\b(?:GENERAR|TIMBRAR|EMITIR)\s+(?:MI\s+)?(?:FACTURA|CFDI)|'
+            r'CONFIRMAR\s+(?:LA\s+)?(?:EMISI[OÓ]N|FACTURA)|'
+            r'VISTA\s+PREVIA|RESUMEN\s+DE\s+(?:LA\s+)?FACTURA|DATOS\s+FISCALES\s+DEL\s+RECEPTOR\b', spaced))
+        return (
+            has_name
+            or (has_postal and (has_regime or has_cfdi_use))
+            or (has_regime and has_cfdi_use)
+            or (has_fiscal_labels and (has_regime or has_cfdi_use or has_postal))
+            or has_issue_context
+        )
+
     @staticmethod
     def identifies(text: str, profile: Profile, receipt: Receipt) -> bool:
         """The text carries the recipient's RFC or e-mail, or the folio or a code of the ticket."""
@@ -1476,6 +1507,36 @@ class Runner:
         shown = {Decimal(raw.replace(',', '')) for raw in re.findall(r'\d{1,3}(?:,\d{3})*(?:\.\d{1,2})|\d+(?:\.\d{1,2})?', text)
                  if raw.replace(',', '').replace('.', '').isdigit()}
         return amount in shown
+
+    async def generic_confirm_is_issue(self, page, profile: Profile, receipt: Receipt) -> bool:
+        """A generic button (Aceptar/Enviar/Enter) only escalates to `issue` when the page
+        already shows full recipient fiscal data or explicit emission context, never an initial
+        search screen that only displays RFC + ticket + amount."""
+        if not await self.generic_issue_proof(page, profile, receipt):
+            return False
+        try:
+            text = await self.visible_text(page, receipt)
+        except BrowserError:
+            return False
+        spaced = ' '.join(text.upper().split())
+        name = ' '.join((profile.name or '').upper().split())
+        has_name = bool(name and re.search(r'(?<![0-9A-ZÑ])' + re.escape(name) + r'(?![0-9A-ZÑ])', spaced))
+        has_postal = bool(profile.postal_code and re.search(r'(?<!\d)' + re.escape(profile.postal_code) + r'(?!\d)', spaced))
+        has_regime = bool(profile.regime and re.search(r'(?<!\d)' + re.escape(profile.regime) + r'(?!\d)', spaced))
+        has_cfdi_use = bool(profile.cfdi_use and re.search(r'(?<![0-9A-Z])' + re.escape(profile.cfdi_use.upper()) + r'(?![0-9A-Z])', spaced))
+        has_fiscal_labels = bool(re.search(
+            r'\b(?:RAZ[OÓ]N SOCIAL|R[EÉ]GIMEN FISCAL|USO (?:DEL )?CFDI|DOMICILIO FISCAL)\b', spaced))
+        has_issue_context = bool(re.search(
+            r'\b(?:GENERAR|TIMBRAR|EMITIR)\s+(?:MI\s+)?(?:FACTURA|CFDI)|'
+            r'CONFIRMAR\s+(?:LA\s+)?(?:EMISI[OÓ]N|FACTURA)|'
+            r'VISTA\s+PREVIA|RESUMEN\s+DE\s+(?:LA\s+)?FACTURA|DATOS\s+FISCALES\s+DEL\s+RECEPTOR\b', spaced))
+        return (
+            has_name
+            or (has_postal and (has_regime or has_cfdi_use))
+            or (has_regime and has_cfdi_use)
+            or (has_fiscal_labels and (has_regime or has_cfdi_use or has_postal))
+            or has_issue_context
+        )
 
     async def navigation_link(self, key: str, page, action: Action, profile: Profile, receipt: Receipt,
                               accounts=None) -> bool:
@@ -2373,11 +2434,11 @@ class Runner:
             if risk == 'confirm' and (committed or issued):
                 risk = 'normal'
             elif risk == 'confirm':
-                # «Aceptar», «Enviar» or Enter. On a page that already shows this ticket's RFC,
-                # folio and amount it may be the final submission, so it goes through the
-                # emission gate; otherwise it is an ordinary step of the form.
+                # «Aceptar», «Enviar» or Enter. Only escalate to the emission gate when the page
+                # already shows full recipient fiscal details or explicit emission context; an
+                # initial search form with only RFC + ticket + amount stays an ordinary step.
                 if (not committed and not issued and action.kind == 'click'
-                        and await self.generic_issue_proof(page, profile, receipt)):
+                        and await self.generic_confirm_is_issue(page, profile, receipt)):
                     risk = 'issue'
                 else:
                     risk = 'normal'
@@ -2509,8 +2570,8 @@ class Runner:
                 proven = await complement.issue_proof(view)
                 if proven is None:
                     proven = await self.generic_issue_proof(page, profile, receipt)
-                valid = (auto_issue and key not in self.explicit_approval and not self.store.get(key)['human_exposed']
-                         and proven)
+                auto_allowed = auto_issue or permisos.permitido(self.store.root, 'emitir_sin_pedir_permiso')
+                valid = bool(auto_allowed and proven)
                 if not valid:
                     approved_at = (page.url, snapshot)
                     await self.human(key, page, 'issue', 'Revisa ticket, importe, forma de pago y datos fiscales en el portal para aprobar esta emisión.')

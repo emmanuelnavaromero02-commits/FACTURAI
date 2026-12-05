@@ -22,8 +22,9 @@ from .auth import PlanError, read_json, write_private
 from . import secretos, uso_ia
 
 CHATGPT = 'chatgpt'
+ANTIGRAVITY = 'antigravity'
 KEY_PROVIDERS = {'openai': 'OpenAI (llave de API)', 'anthropic': 'Claude de Anthropic (llave de API)'}
-PROVIDERS = {CHATGPT: 'Plan de ChatGPT', **KEY_PROVIDERS}
+PROVIDERS = {CHATGPT: 'Plan de ChatGPT', ANTIGRAVITY: 'Antigravity (suscripción Google)', **KEY_PROVIDERS}
 # Product environment variables: when present they win over the panel.
 ENV_KEYS = {'openai': 'FACTURAI_OPENAI_API_KEY', 'anthropic': 'FACTURAI_ANTHROPIC_API_KEY'}
 TIERS = ('rapido', 'normal', 'dificil')
@@ -49,7 +50,8 @@ class AjustesIA:
     """Settings file `auth/ia/ajustes.json` and its separate vault key `auth/ia/vault-key.json`."""
 
     def __init__(self, root: Path, environ=None):
-        self.folder = Path(root) / 'auth' / 'ia'
+        self.root = Path(root)
+        self.folder = self.root / 'auth' / 'ia'
         self.path = self.folder / 'ajustes.json'
         self.key_file = self.folder / 'vault-key.json'
         self.environ = os.environ if environ is None else environ
@@ -140,8 +142,8 @@ class AjustesIA:
         chosen = self._read().get('proveedor')
         if chosen in KEY_PROVIDERS:
             return chosen if self.key(chosen) else CHATGPT
-        if chosen == CHATGPT:
-            return CHATGPT
+        if chosen in {CHATGPT, ANTIGRAVITY}:
+            return chosen
         # Nothing chosen: a product key fixed by the server is the deployment's provider.
         fixed = [name for name in KEY_PROVIDERS if self.env_key(name)]
         return fixed[0] if len(fixed) == 1 else CHATGPT
@@ -163,8 +165,8 @@ class AjustesIA:
         return {tier: saved[tier] for tier in TIERS if isinstance(saved.get(tier), str) and MODEL_ID.fullmatch(saved[tier])}
 
     def set_models(self, provider: str, chosen: dict) -> None:
-        if provider not in KEY_PROVIDERS:
-            raise ValueError('Elige un proveedor con llave: OpenAI o Claude.')
+        if provider not in KEY_PROVIDERS and provider != ANTIGRAVITY:
+            raise ValueError('Elige un proveedor compatible: Antigravity, OpenAI o Claude.')
         with SETTINGS_LOCK:
             record = self._read()
             current = record.setdefault('modelos', {}).setdefault(provider, {})
@@ -218,6 +220,11 @@ def ia_status(selector) -> dict:
             provider = selector.providers[name]
             entry.update(llave=settings.key_info(name), modelos=provider.tier_models(),
                          estado=provider.status()['status'])
+        elif name == ANTIGRAVITY:
+            provider = selector.providers[ANTIGRAVITY]
+            info = provider.status()
+            entry.update(estado=info['status'], modelo=info.get('model', ''),
+                         esfuerzo=info.get('effort', 'xhigh'), modelos=provider.tier_models())
         else:
             entry['estado'] = selector.chatgpt.status()['status']
         providers.append(entry)
@@ -228,10 +235,10 @@ def ia_router(root: Path, selector) -> APIRouter:
     router = APIRouter()
     checking = asyncio.Lock()
 
-    def provider(name: str):
-        if name not in KEY_PROVIDERS:
-            raise ValueError('Elige un proveedor con llave: OpenAI o Claude.')
-        return selector.providers[name]
+    def provider(name: str, *, allow_subscription: bool = False):
+        if name in KEY_PROVIDERS or (allow_subscription and name == ANTIGRAVITY):
+            return selector.providers[name]
+        raise ValueError('Elige un proveedor con llave: OpenAI o Claude.')
 
     @router.get('/api/ia')
     def status():
@@ -266,18 +273,65 @@ def ia_router(root: Path, selector) -> APIRouter:
 
     @router.get('/api/ia/modelos/{name}')
     async def models(name: str):
-        target = provider(name)
+        target = provider(name, allow_subscription=True)
         return {'modelos': await asyncio.to_thread(target.models), 'elegidos': target.tier_models()}
 
     @router.put('/api/ia/modelos/{name}')
     async def set_models(name: str, body: TierModels):
-        target = provider(name)
+        target = provider(name, allow_subscription=True)
         chosen = {tier: value for tier, value in body.model_dump().items() if value is not None}
         if any(chosen.values()):
             listed = {entry['id'] for entry in await asyncio.to_thread(target.models)}
             if any(model and model not in listed for model in chosen.values()):
                 raise ValueError('El modelo no aparece en la lista de este proveedor.')
         selector.settings.set_models(name, chosen)
+        if name == ANTIGRAVITY and chosen.get('normal'):
+            target.select_model(chosen['normal'], 'normal')
+        return ia_status(selector)
+
+    @router.post('/api/ia/antigravity/login')
+    async def antigravity_login():
+        target = selector.providers[ANTIGRAVITY]
+        try:
+            return await asyncio.to_thread(target.start)
+        except PlanError as exc:
+            raise ValueError(str(exc)) from None
+
+    @router.get('/api/ia/antigravity/login')
+    async def antigravity_login_status():
+        target = selector.providers[ANTIGRAVITY]
+        return await asyncio.to_thread(target.login_status)
+
+    @router.post('/api/ia/antigravity/login/code')
+    async def antigravity_login_code(request: Request):
+        target = selector.providers[ANTIGRAVITY]
+        raw = await request.body()
+        try:
+            if len(raw) > 4096:
+                raise ValueError
+            body = json.loads(raw)
+            if not isinstance(body, dict) or set(body) != {'code'}:
+                raise ValueError
+            code = str(body['code'] or '').strip()
+            if not code or len(code) > 2048 or '\n' in code or '\r' in code:
+                raise ValueError
+        except (ValueError, UnicodeError, TypeError):
+            raise ValueError('Código inválido.') from None
+        try:
+            return await asyncio.to_thread(target.submit_code, code)
+        except PlanError as exc:
+            raise ValueError(str(exc)) from None
+
+    @router.post('/api/ia/antigravity/disconnect')
+    async def antigravity_disconnect():
+        target = selector.providers[ANTIGRAVITY]
+        disconnected = await asyncio.to_thread(target.disconnect)
+        return {'disconnected': disconnected, 'ia': ia_status(selector)}
+
+    @router.post('/api/ia/antigravity/retry')
+    async def antigravity_retry():
+        target = selector.providers[ANTIGRAVITY]
+        await asyncio.to_thread(target.clear_limit)
         return ia_status(selector)
 
     @router.get('/api/ia/precios')

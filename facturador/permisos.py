@@ -8,6 +8,7 @@ from .auth import read_json, write_private
 
 # name -> short description shown in Ajustes. Everything is off until the owner turns it on.
 PERMISOS = {
+    'emitir_sin_pedir_permiso': 'Emitir automáticamente cuando los datos del ticket y tu perfil coincidan, sin pausar a pedir confirmación.',
     'registrarme_en_portales': 'Crear mi cuenta cuando un portal de facturación lo exija, con los datos que dejé.',
     'aceptar_terminos_de_registro': 'Aceptar los términos y el aviso de privacidad al crear esa cuenta.',
     'pedir_por_whatsapp': 'Pedir la factura por WhatsApp al comercio sin confirmarlo en cada ticket.',

@@ -322,6 +322,7 @@ function prepare(rows) {
     ? receipt.merchant + ' (' + new URL(receipt.portal_url).origin + ')' : state.catalog[receipt.provider]?.name))];
   $('prepare-summary').textContent = `${prepared.length} ${prepared.length === 1 ? 'ticket' : 'tickets'} en ${names.join(', ')}.`;
   $('prepare-form').reset();
+  $('prepare-form').elements.auto_issue.checked = true;
   $('run-mode').querySelector('[value=agent]').disabled = state.plan.status !== 'ready';
   $('run-mode').value = state.plan.status === 'ready' ? 'agent' : 'manual';
   $('run-mode').onchange();
@@ -957,6 +958,7 @@ const gmailShared = 'Pulsa Conectar Gmail. Google te pedirá en otra pestaña qu
 function renderSettings() {
   $('read-csf').disabled = state.plan.status !== 'ready';
   $('restart-browser').disabled = Boolean(state.active_job);
+  if ($('download-apk')) $('download-apk').hidden = !state.apk_available;
   if (state.profile && !profileDirty && !document.activeElement.closest('#profile')) {
     for (const [key, value] of Object.entries(state.profile)) {
       if ($('profile').elements[key]) $('profile').elements[key].value = value || '';
@@ -972,7 +974,7 @@ function renderSettings() {
   $('sidebar-dot').classList.toggle('ready', plan.status === 'ready');
   $('plan-status').textContent = planLabels[planStatus] || 'Por conectar';
   $('plan-email').textContent = other ? '' : plan.email || '';
-  const planMessage = (plan.message || '').replace(/ChatGPT|OpenAI|\bgpt-[\w.]+\b/gi, 'la IA');
+  const planMessage = (plan.message || '').replace(/ChatGPT|OpenAI|Antigravity|Anthropic|Claude|\bgpt-[\w.-]+\b|\bgemini-[\w.-]+\b|\bclaude-[\w.-]+\b/gi, 'la IA');
   $('plan-message').textContent = other ? 'Ahora uso ' + other.nombre + '. Este plan queda guardado por si lo vuelves a elegir en Inteligencia artificial.' : planMessage;
   $('pod-connect').hidden = ['ready', 'limit'].includes(planStatus);
   $('pod-connect').textContent = planStatus === 'identity_only' ? 'Autorizar servicio' : 'Conectar cuenta';
@@ -1256,7 +1258,7 @@ $('receipt-form').onsubmit = event => {
 $('run-mode').onchange = () => {
   const manual = $('run-mode').value === 'manual';
   $('manual-notice').hidden = !manual;
-  $('auto-row').hidden = manual || !prepared.some(row => row.receipt.provider === 'capufe');
+  $('auto-row').hidden = manual;
 };
 $('prepare-form').onsubmit = event => {
   event.preventDefault();
@@ -1264,7 +1266,7 @@ $('prepare-form').onsubmit = event => {
   perform(async () => {
     for (const row of prepared) await api(`/api/jobs/${row.id}/run`, 'POST',
       {consent: data.has('consent'), mode: data.get('mode'), confirmed_url: row.receipt.portal_url || '',
-        auto_issue: data.get('mode') === 'agent' && data.has('auto_issue') && row.receipt.provider === 'capufe'});
+        auto_issue: data.get('mode') === 'agent' && data.has('auto_issue')});
     $('prepare-dialog').close();
     route('navegador');
     return 'Trámite en cola.';

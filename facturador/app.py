@@ -256,7 +256,8 @@ def create_app(data_root: Path | None = None, *, port: int = 8765, public_origin
     # Outermost layer: compresses JSON, scripts, styles and the page; images, PDF and archives pass as they are.
     app.add_middleware(GZipMiddleware, minimum_size=600, compresslevel=6,
                        exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, 'application/pdf',
-                                              'application/octet-stream', 'application/xml', 'text/xml'))
+                                              'application/octet-stream', 'application/xml', 'text/xml',
+                                              'application/vnd.android.package-archive'))
 
     def profile() -> Profile:
         path = root / "profile.json"
@@ -649,6 +650,7 @@ def create_app(data_root: Path | None = None, *, port: int = 8765, public_origin
             "token": token, "profile": read_json(path), "jobs": [panel_row(row) for row in jobs],
             "jobs_summary": store.job_summary(), "history_cursor": encode_cursor(cursor),
             "supports_ticket_retry": True, "supports_captcha_control": True, 'catalog_url': '/api/catalog',
+            'apk_available': (root / 'apk' / 'FACTURAI.apk').is_file(),
             'plan': plan.status(), 'gmail': gmail_connection.status(), 'gmail_setup': gmail_connection.setup(),
             'automation': status, 'browser': engines.browser_state(), 'active_job': engines.active_id, **several})
 
@@ -912,5 +914,12 @@ def create_app(data_root: Path | None = None, *, port: int = 8765, public_origin
             # Evitar fórmulas al abrir un campo procedente de OCR en Excel.
             writer.writerow(["'" + str(x) if str(x).lstrip(" \t\r\n").startswith(("=", "+", "-", "@")) else x for x in values])
         return PlainTextResponse("\ufeff" + output.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=registro_facturas.csv"})
+
+    @app.get('/descargar/FACTURAI.apk')
+    def download_apk():
+        path = (root / 'apk' / 'FACTURAI.apk').resolve()
+        if not path.is_relative_to(root / 'apk') or not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, media_type='application/vnd.android.package-archive', filename='FACTURAI.apk')
 
     return app

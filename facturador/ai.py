@@ -184,7 +184,7 @@ class AI:
 
     def next_actions(self, instructions: str, state: str, screenshot: bytes | None,
                      ticket: list[dict] | None = None, effort: str = 'medium'):
-        """Decide the whole visible screen in one consultation: a Plan of 1 to 10 actions.
+        """Decide the whole visible screen in one consultation: a Plan of 1 to 12 actions.
 
         The consultation itself is ``next_action``, so there is a single place that
         talks to the model. An answer that is one Action counts as a one-step plan.

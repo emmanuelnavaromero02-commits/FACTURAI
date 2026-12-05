@@ -19,8 +19,9 @@ from pathlib import Path
 
 import httpx
 
+from .antigravity_plan import AntigravityPlan
 from .auth import DEFAULT_MODEL, FALLBACK_EFFORT, ChatGPTPlan, PlanError, decode_event_stream, strict_schema
-from .ia_ajustes import CHATGPT, KEY_PROVIDERS, TIERS, AjustesIA, tier_for
+from .ia_ajustes import ANTIGRAVITY, CHATGPT, KEY_PROVIDERS, TIERS, AjustesIA, tier_for
 from .read_http import retry_seconds
 from .uso_ia import RegistroUso, tarea_actual
 
@@ -515,7 +516,11 @@ class AnthropicKeyProvider(KeyProvider):
         return parsed, list(dict.fromkeys(url for url in sources if isinstance(url, str) and url))
 
 
-PROVIDER_CLASSES = {'openai': OpenAIKeyProvider, 'anthropic': AnthropicKeyProvider}
+PROVIDER_CLASSES = {
+    'openai': OpenAIKeyProvider,
+    'anthropic': AnthropicKeyProvider,
+    ANTIGRAVITY: AntigravityPlan,
+}
 
 
 class SelectorIA:
@@ -595,7 +600,8 @@ class SelectorIA:
                     usage = {'model': str(self.chatgpt.status().get('model', ''))}
                 except (OSError, ValueError, PlanError):
                     usage = {}
-            self.usage.record(task=task, ticket=ticket, provider=name, model=usage.get('model', ''), effort=effort,
+            self.usage.record(task=task, ticket=ticket, provider=name, model=usage.get('model', ''),
+                              effort=usage.get('effort', effort),
                               duration_ms=int((time.monotonic() - started) * 1000),
                               input_tokens=usage.get('input_tokens'), output_tokens=usage.get('output_tokens'),
                               web_search=web_search, outcome=outcome)
@@ -609,5 +615,5 @@ class SelectorIA:
             provider.close()
 
 
-__all__ = ['AnthropicKeyProvider', 'OpenAIKeyProvider', 'SelectorIA', 'KEY_PROVIDERS', 'anthropic_content',
-           'anthropic_schema']
+__all__ = ['AnthropicKeyProvider', 'AntigravityPlan', 'OpenAIKeyProvider', 'SelectorIA', 'KEY_PROVIDERS',
+           'anthropic_content', 'anthropic_schema']

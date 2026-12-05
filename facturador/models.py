@@ -278,13 +278,13 @@ class Action(BaseModel):
     notes: str | None = None
 
 
-PLAN_STEPS = 10
+PLAN_STEPS = 12
 
 
 class Plan(BaseModel):
     """Everything one consultation decides for the visible screen, in order."""
     model_config = ConfigDict(extra="forbid")
-    # From 1 to 10 actions. The bounds are checked here and not declared in the schema
+    # From 1 to 12 actions. The bounds are checked here and not declared in the schema
     # sent to the model, like every other answer type of this application.
     steps: list[Action]
 

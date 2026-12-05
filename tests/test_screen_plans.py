@@ -46,7 +46,7 @@ class PlanContractTests(unittest.TestCase):
     def test_plan_holds_one_to_ten_actions_and_its_schema_has_no_bounds(self):
         with self.assertRaises(ValueError):
             Plan(steps=[])
-        self.assertEqual(len(Plan(steps=[WAIT] * 14).steps), 10)
+        self.assertEqual(len(Plan(steps=[WAIT] * 14).steps), 12)
         schema = strict_schema(Plan)
         self.assertEqual(schema['required'], ['steps'])
         self.assertNotIn('minItems', json.dumps(schema))
