@@ -19,6 +19,7 @@ from pathlib import Path
 
 import httpx
 
+from . import motor_claude
 from .antigravity_plan import AntigravityPlan
 from .auth import DEFAULT_MODEL, FALLBACK_EFFORT, ChatGPTPlan, PlanError, decode_event_stream, strict_schema
 from .ia_ajustes import ANTIGRAVITY, CHATGPT, KEY_PROVIDERS, TIERS, AjustesIA, tier_for
@@ -529,6 +530,7 @@ class SelectorIA:
     def __init__(self, root: Path, port: int = 8765, *, chatgpt: ChatGPTPlan | None = None,
                  client: httpx.Client | None = None, environ=None, usage: RegistroUso | None = None):
         self.root = Path(root)
+        self.environ = environ
         self.chatgpt = chatgpt if chatgpt is not None else ChatGPTPlan(self.root, port)
         self.settings = AjustesIA(self.root, environ)
         self._shared_client = client
@@ -578,6 +580,30 @@ class SelectorIA:
     def infer(self, instructions, content, output_type, *, effort='medium', web_search=False):
         name = self.active_name
         task, ticket = tarea_actual(output_type)
+        engine = motor_claude.motor(self.environ)
+        if engine is not None and engine.atiende(task):
+            # FACTURADOR_MOTOR=claude: el trámite lo piensa el motor Claude Code. Si no contesta y el
+            # respaldo está encendido, la misma consulta sigue abajo con el proveedor de siempre.
+            started = time.monotonic()
+            usage = {'model': engine.modelo, 'effort': engine.esfuerzo(effort)}
+            outcome = 'ok'
+            try:
+                result, usage = engine.infer_measured(instructions, content, output_type, effort=effort,
+                                                      web_search=web_search, tramite=ticket)
+                return result
+            except PlanError as exc:
+                outcome = exc.status if re.fullmatch(r'[a-z_]{1,40}', exc.status or '') else 'error'
+                if not engine.respaldo:
+                    raise
+                engine.anotar_respaldo(ticket)
+            except BaseException:
+                outcome = 'error'
+                raise
+            finally:
+                self.usage.record(task=task, ticket=ticket, provider=motor_claude.NOMBRE, model=usage.get('model', ''),
+                                  effort=usage.get('effort', effort), duration_ms=int((time.monotonic() - started) * 1000),
+                                  input_tokens=usage.get('input_tokens'), output_tokens=usage.get('output_tokens'),
+                                  web_search=web_search, outcome=outcome)
         started = time.monotonic()
         usage: dict = {}
         outcome = 'ok'

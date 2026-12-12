@@ -1,0 +1,17 @@
+[Unit]
+Description=FACTURAI con el motor Claude Code (reglas de red y arranque)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Ajusta la ruta si FACTURAI vive en otra carpeta de la máquina.
+WorkingDirectory=/opt/facturai
+ExecStart=/bin/bash /opt/facturai/infra/motor-claude/encender.sh --no-build
+ExecStop=/usr/bin/docker compose -f compose.yaml -f compose.motor-claude.yaml stop motor-claude
+TimeoutStartSec=180
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target

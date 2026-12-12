@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 from playwright.async_api import Error as BrowserError
 
-from . import permisos
+from . import motor_claude, permisos
 from .ai import AI, read_receipt
 from .account_flow import PortalAccountFlow, SECRET_SCREEN
 from .auth import ChatGPTPlan, PlanError, read_json
@@ -1771,6 +1771,37 @@ class Runner:
                 return None
         self.memory.settle(status_of)
 
+    async def open_engine_job(self, key: str, job, provider: dict):
+        """FACTURADOR_MOTOR=claude: the ticket opens in the Claude Code engine with its original photo and the
+        portal's domains (the only ones it may read on the web). FACTURAI still drives the browser and every
+        action below goes through the same locks; if the engine is down its consultations fall back."""
+        try:
+            paths = [Path(job['source_path']), *self.store.companion_paths(key)][:3]
+            parts = []
+            for path in paths:
+                parts.extend(await asyncio.to_thread(read_receipt, path))
+            origins = {public_portal_origin(provider['url']), *self._extra()}
+            hosts = sorted({urlsplit(origin).hostname for origin in origins if origin} - {None})
+            opened = await asyncio.to_thread(motor_claude.abrir_tramite, key, parts, hosts)
+        except (PlanError, OSError, ValueError, KeyError, TypeError, RuntimeError):
+            self.store.event(key, 'motor_claude', 'El motor Claude Code no recibió el trámite; cada paso '
+                                                  'que no conteste lo resuelve el motor de respaldo.')
+            return
+        if opened:
+            self.store.event(key, 'motor_claude', 'El trámite va con el motor Claude Code. FACTURAI ejecuta '
+                                                  'cada paso en el navegador y protege la emisión como siempre.')
+
+    async def close_engine_job(self, key: str):
+        """Closes the ticket in the Claude Code engine. Never a reason to leave a ticket half closed."""
+        if not motor_claude.activo():
+            return
+        try:
+            summary = await asyncio.to_thread(motor_claude.cerrar_tramite, key)
+        except Exception:
+            return
+        if summary and (summary.get('consultas') or summary.get('respaldo')):
+            self.store.event(key, 'motor_claude_resumen', json.dumps(summary))
+
     async def manual_job(self, key, page, profile):
         row = self.store.get(key)
         if self.store.checked_preparation(key):
@@ -1881,6 +1912,7 @@ class Runner:
                 except Exception as fault:
                     # The memory is a help, never a reason to leave a ticket half closed.
                     self.store.event(key, 'internal_error', type(fault).__name__ + ' en la memoria de portales')
+                await self.close_engine_job(key)
                 await self.viewer.set_manual(False)
                 await self.finish_job_browser(key)
 
@@ -1951,6 +1983,8 @@ class Runner:
             raise ValueError('El portal redirigió a otro dominio. Confirma la dirección final en la revisión del ticket.')
         if manual:
             return await self.manual_job(key, page, profile)
+        if motor_claude.activo():
+            await self.open_engine_job(key, job, provider)
         prompt = (Path(__file__).resolve().parent.parent / 'PROMPT_FACTURADOR.md').read_text(encoding='utf-8')
         ticket_fields = receipt.model_dump(exclude={'portal_url'})
         instructions = prompt + '\n' + json.dumps({'perfil': profile.model_dump(exclude={'whatsapp_phone'}), 'ticket': ticket_fields,
@@ -2021,7 +2055,7 @@ class Runner:
             status = self.store.get(key)['status']
             if status in {'verified', 'duplicate', 'historical'}:
                 return
-            if meter.active() > MAX_ACTIVE_SECONDS:
+            if meter.active() > motor_claude.segundos_por_intento(MAX_ACTIVE_SECONDS):
                 raise self.out_of_budget(key, 'tiempo', committed or issued)
             if page.is_closed() or not allowed_url(page.url, receipt.provider, receipt.portal_url, self._extra()):
                 raise ValueError('El portal se cerró o cambió a un dominio distinto del autorizado.')

@@ -248,6 +248,7 @@ En **Ajustes → Inteligencia artificial** eliges qué IA lee tus tickets y llen
 - **Modelo por nivel.** Puedes elegir un modelo para cada nivel: rápido, normal y difícil.
 - **Uso.** Cada llamada deja un registro (tarea, ticket, proveedor, modelo, nivel, duración y tokens) sin guardar el contenido. El panel lo muestra por periodo.
 - **Precios.** El costo es un estimado calculado con una tabla de precios que tú editas en el panel (dólares por millón de tokens, de entrada y de salida, por proveedor y modelo). Si un modelo no tiene precio se muestra «sin precio»; el programa no inventa ninguno.
+- **Motor Claude Code.** En un servidor, cada trámite puede ir al mismo motor de Claude Code que usa el piloto de OMEGA, en su propio contenedor y su propia red. FACTURAI sigue manejando el navegador y protegiendo la emisión, y el proveedor de arriba queda de respaldo. Cómo se enciende, cómo se apaga y qué variables pide: [`docs/motor-claude.md`](docs/motor-claude.md).
 
 ### Medición
 

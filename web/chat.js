@@ -30,7 +30,7 @@ export const eventLabels = {
   mail_uncertain: 'El correo pudo no llegar', whatsapp_needs_person: 'WhatsApp necesita tu ayuda'
 };
 // Measurements kept for the owner's dashboard and permission audits are not steps of the ticket.
-export const hiddenEvents = new Set(['read_timing', 'session_metrics', 'memory_miss', 'permiso']);
+export const hiddenEvents = new Set(['read_timing', 'session_metrics', 'memory_miss', 'permiso', 'motor_claude_resumen']);
 const safeEventDetails = new Set(['browser_opened', 'browser_closed', 'notice_dismissed', 'portal_entry',
   'ticket_lookup_verified', 'campo_verificado', 'automatic_reobservation', 'captcha_reviewed',
   'recovery_checked', 'ticket_already_billed', 'chat_parts', 'question', 'question_waiting']);
